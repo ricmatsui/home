@@ -191,6 +191,9 @@
     - role: donetick
       tags: donetick
 
+    - role: esphome
+      tags: esphome
+
     - role: ticker
       tags: ticker
 

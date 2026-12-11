@@ -1,0 +1,32 @@
+---
+
+- name: tree-ir
+  delegate_to: localhost
+  environment:
+    ESPHOME_DATA_DIR: "{{ playbook_dir }}/.esphome"
+    WIFI_SSID: "{{ config.esphome.wifi.ssid }}"
+    WIFI_PASSWORD: "{{ config.esphome.wifi.password }}"
+  tags: esphome_tree_ir
+  block:
+    - name: hash tree-ir config
+      ansible.builtin.command:
+        cmd: esphome config-hash {{ role_path }}/files/tree-ir.yaml
+      register: tree_ir_config_hash
+      changed_when: false
+      no_log: true
+
+    - name: read tree-ir advertised config hash
+      ansible.builtin.command:
+        argv: [perl, -e, 'alarm shift; exec @ARGV', '5', dns-sd, -L, tree-ir, _esphomelib._tcp, local.]
+      register: tree_ir_mdns
+      changed_when: false
+      failed_when: tree_ir_mdns.stdout is not search('config_hash=[0-9a-f]+')
+
+    - name: flash tree-ir
+      ansible.builtin.command:
+        cmd: esphome run {{ role_path }}/files/tree-ir.yaml --device tree-ir.local --no-logs
+      vars:
+        tree_ir_local_hash: "{{ tree_ir_config_hash.stdout_lines[-1] | regex_replace('^0x', '') }}"
+        tree_ir_device_hash: "{{ tree_ir_mdns.stdout | regex_search('(?<=config_hash=)[0-9a-f]+') }}"
+      when: tree_ir_local_hash != tree_ir_device_hash
+      no_log: true

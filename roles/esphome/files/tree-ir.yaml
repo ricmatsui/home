@@ -1,0 +1,64 @@
+esphome:
+  name: tree-ir
+
+esp32:
+  board: m5stack-atom
+
+wifi:
+  ssid: !env_var WIFI_SSID
+  password: !env_var WIFI_PASSWORD
+
+api:
+ota:
+  - platform: esphome
+logger:
+
+remote_transmitter:
+  id: ir_tx
+  pin:
+    number: GPIO12
+    ignore_strapping_warning: true
+  carrier_duty_percent: 50%
+  non_blocking: true
+
+infrared:
+  - platform: ir_rf_proxy
+    name: IR Emitter
+    remote_transmitter_id: ir_tx
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: matrix
+    internal: true
+    pin: GPIO27
+    num_leds: 25
+    chipset: WS2812
+    channel_colors: GRB
+    restore_mode: ALWAYS_OFF
+
+switch:
+  - platform: template
+    id: tree
+    name: Christmas Tree
+    optimistic: true
+    assumed_state: true
+    turn_on_action:
+      - remote_transmitter.transmit_nec:
+          address: 0xFF00
+          command: 0xBA45
+    turn_off_action:
+      - remote_transmitter.transmit_nec:
+          address: 0xFF00
+          command: 0xB847
+
+binary_sensor:
+  - platform: gpio
+    id: atom_button
+    internal: true
+    pin:
+      number: GPIO39
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+    on_press:
+      - switch.toggle: tree
