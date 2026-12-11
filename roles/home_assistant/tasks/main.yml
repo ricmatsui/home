@@ -27,9 +27,9 @@
   vars:
     fact: home_assistant_image
     name: home-assistant
-    # https://github.com/home-assistant/core/pkgs/container/home-assistant/1576405394?tag=2026.11.2
-    source: ghcr.io/home-assistant/home-assistant:2026.11.2
-    image_id: sha256:493a07e8f6530fc640223f4a0a5248f20a61ca2f718bb1d31efbf08a2c5ea28f
+    # https://github.com/home-assistant/core/pkgs/container/home-assistant?tag=2026.12.2
+    source: ghcr.io/home-assistant/home-assistant:2026.12.2
+    image_id: sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
 
 - name: deploy stack
   community.general.docker_stack:
