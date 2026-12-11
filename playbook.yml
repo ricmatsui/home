@@ -224,6 +224,9 @@
     - role: mqtt_explorer
       tags: mqtt_explorer
 
+    - role: zigbee2mqtt
+      tags: zigbee2mqtt
+
     - role: home_assistant
       tags: home_assistant
 

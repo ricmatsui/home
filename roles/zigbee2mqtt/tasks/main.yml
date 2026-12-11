@@ -1,0 +1,124 @@
+---
+
+- name: set dns record
+  community.general.cloudflare_dns:
+    zone: "{{ config.cloudflare.zone }}"
+    record: "zigbee2mqtt.{{ config.domain }}"
+    type: A
+    value: "{{ config.ip }}"
+    api_token: "{{ config.cloudflare.api_key }}"
+  delegate_to: localhost
+
+- name: create directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    owner: pi
+    group: pi
+    state: directory
+  loop:
+    - /mnt/gluster/zigbee2mqtt/data
+    - /mnt/gluster/zigbee2mqtt/backups
+  tags: zigbee2mqtt_backup
+
+- name: seed configuration
+  ansible.builtin.copy:
+    dest: /mnt/gluster/zigbee2mqtt/data/configuration.yaml
+    owner: pi
+    group: pi
+    mode: u=rw,g=,o=
+    force: false
+    content: |
+      version: 5
+      serial:
+        port: tcp://<coordinator-ip>:<port>
+      advanced:
+        network_key: GENERATE
+        pan_id: GENERATE
+        ext_pan_id: GENERATE
+
+- name: mirror image
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: zigbee2mqtt_stack
+  tags: zigbee2mqtt_stack
+  vars:
+    fact: zigbee2mqtt_image
+    name: zigbee2mqtt
+    source: koenkk/zigbee2mqtt:2.14.4
+    image_id: sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a
+
+- name: deploy stack
+  community.general.docker_stack:
+    name: zigbee2mqtt
+    prune: yes
+    resolve_image: always
+    compose:
+      - version: '3.8'
+        services:
+          zigbee2mqtt:
+            image: "{{ zigbee2mqtt_image }}"
+            environment:
+              ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mosquitto:1883
+              ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC: zigbee2mqtt
+              ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"
+              ZIGBEE2MQTT_CONFIG_FRONTEND_PORT: "8080"
+              ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "true"
+              ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_OUTPUT: '["console"]'
+              TZ: America/Los_Angeles
+            networks:
+              - mosquitto_mosquitto
+              - traefik_traefik
+            user: 1000:1000
+            volumes:
+              - /mnt/gluster/zigbee2mqtt/data:/app/data
+            deploy:
+              mode: replicated
+              replicas: 1
+              labels:
+                - "home.scheduler.replicas=1"
+                - "home.scheduler.priority=40"
+                - "traefik.enable=true"
+                - "traefik.http.routers.zigbee2mqtt.rule=Host(`zigbee2mqtt.{{ config.domain }}`)"
+                - "traefik.http.routers.zigbee2mqtt.middlewares=traefik-internal,traefik-forward-auth"
+                - "traefik.http.routers.zigbee2mqtt.entrypoints=websecure"
+                - "traefik.http.routers.zigbee2mqtt.tls.certresolver=letsencrypt"
+                - "traefik.http.services.zigbee2mqtt.loadbalancer.server.port=8080"
+              placement:
+                constraints:
+                  - 'node.labels.home.instance_type == mbp'
+              resources:
+                limits:
+                  cpus: '1.00'
+                  memory: 300M
+              restart_policy:
+                delay: 10m
+              update_config:
+                order: stop-first
+        networks:
+          mosquitto_mosquitto:
+            external: true
+          traefik_traefik:
+            external: true
+  vars:
+    ansible_python_interpreter: /opt/docker_venv/bin/python
+  tags: zigbee2mqtt_stack
+
+- name: configure backup
+  ansible.builtin.copy:
+    dest: /mnt/gluster/rclone/scripts/zigbee2mqtt.sh
+    mode: u=rwx,g=rx,o=rx
+    content: |
+      #!/bin/bash
+      . /mnt/gluster/rclone/functions
+
+      replicas=$(stop_docker_service zigbee2mqtt_zigbee2mqtt)
+
+      make_squashfs /mnt/gluster/zigbee2mqtt/data \
+        /mnt/gluster/zigbee2mqtt/backups/$BACKUP_DATE.squashfs
+
+      start_docker_service zigbee2mqtt_zigbee2mqtt "$replicas"
+
+      rclone copy --immutable /mnt/gluster/zigbee2mqtt/backups \
+        :s3:/$ARCHIVE_PATH/zigbee2mqtt/backups
+  tags: zigbee2mqtt_backup
