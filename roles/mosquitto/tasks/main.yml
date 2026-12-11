@@ -16,17 +16,23 @@
     group: pi
     state: directory
   loop:
+    - /mnt/gluster/mosquitto/backups
     - /mnt/gluster/mosquitto/config
     - /mnt/gluster/mosquitto/data
     - /mnt/gluster/mosquitto/log
+  tags: mosquitto_backup
 
 - name: mirror image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: mosquitto_stack
+  tags: mosquitto_stack
   vars:
     fact: mosquitto_image
     name: mosquitto
-    source: eclipse-mosquitto:2.0.21
-    image_id: sha256:94f5a3d7deafa59fa3440d227ddad558f59d293c612138de841eec61bfa4d353
+    source: eclipse-mosquitto:2.1.4-alpine
+    image_id: sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
 
 - name: deploy stack
   community.general.docker_stack:
@@ -75,6 +81,7 @@
             external: true
   vars:
     ansible_python_interpreter: /opt/docker_venv/bin/python
+  tags: mosquitto_stack
 
 - name: configure backup
   ansible.builtin.copy:
@@ -84,5 +91,12 @@
       #!/bin/bash
       . /mnt/gluster/rclone/functions
 
-      rclone sync /mnt/gluster/mosquitto \
-        :s3:/$ARCHIVE_PATH/$BACKUP_DATE/mosquitto
+      backup_sqlite /mnt/gluster/mosquitto/data/mosquitto.sqlite3 \
+        /mnt/gluster/mosquitto/backups/db-$BACKUP_DATE.sqlite3
+
+      rclone copy --immutable /mnt/gluster/mosquitto/backups \
+        :s3:/$ARCHIVE_PATH/mosquitto/backups
+
+      rclone copy /mnt/gluster/mosquitto/config \
+        :s3:/$ARCHIVE_PATH/$BACKUP_DATE/mosquitto/config
+  tags: mosquitto_backup
