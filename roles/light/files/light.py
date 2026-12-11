@@ -51,15 +51,23 @@ class CommandProtocol:
 
     def datagram_received(self, data, addr):
         logger.debug('Received response')
-        self.result = json.loads(_decrypt_command(data))
+        try:
+            self.result = json.loads(_decrypt_command(data))
+        except ValueError as error:
+            if not self.on_complete.done():
+                self.on_complete.set_exception(error)
         self.transport.close()
 
     def error_received(self, exception):
-        self.on_complete.set_exception(exception)
+        if not self.on_complete.done():
+            self.on_complete.set_exception(exception)
 
     def connection_lost(self, exc):
         if self.on_complete.cancelled():
             logger.debug('Command cancelled')
+            return
+
+        if self.on_complete.done():
             return
 
         if self.result:
@@ -84,21 +92,38 @@ async def blast_command(command, count):
     logger.info('Blast command: %s', json.dumps(command))
     commands = [await send_command(command) for _ in range(count)]
 
-    try:
-        done, pending = await asyncio.wait(
-                [on_complete for _, on_complete in commands],
-                timeout=1,
-                return_when=asyncio.FIRST_COMPLETED
-                )
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 1
+    pending = {on_complete for _, on_complete in commands}
+    errors = []
 
+    try:
+        while pending:
+            done, pending = await asyncio.wait(
+                    pending,
+                    timeout=deadline - loop.time(),
+                    return_when=asyncio.FIRST_COMPLETED
+                    )
+
+            if not done:
+                break
+
+            for on_complete in done:
+                if on_complete.exception() is None:
+                    return on_complete.result()
+                errors.append(on_complete.exception())
+
+        if pending:
+            raise TimeoutError(f'No result from {count} commands, {len(errors)} failed and {len(pending)} timed out') from (errors[-1] if errors else None)
+        raise RuntimeError(f'No result from {count} commands, all failed') from errors[-1]
+    finally:
         for pending_complete in pending:
             pending_complete.cancel()
 
         logger.debug('Blast result: %s', json.dumps(dict(
-            done=len(done),
+            failed=len(errors),
             pending=len(pending))))
-        return done.pop().result()
-    finally:
+
         for transport, _ in commands:
             transport.close()
         logger.debug('Blast transports closed')
@@ -114,8 +139,9 @@ async def toggle_light_with_retry():
             await toggle_light()
             statsd.gauge('lightpuck.toggle_attempts_needed', attempts)
             return
-        except:
+        except Exception:
             logger.debug('Failed to toggle', exc_info=True)
+            await asyncio.sleep(0.5)
 
     statsd.increment('lightpuck.toggle_retry_error')
     logger.error('Toggle retry error')
