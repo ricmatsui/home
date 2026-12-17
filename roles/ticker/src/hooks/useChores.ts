@@ -1,12 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import { completeChore, getChores, rescheduleChore } from '../api/donetick';
-import { postpone, selectDue } from '../lib/chores';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { completeChore, getChoreHistory, getChores, rescheduleChore } from '../api/donetick';
+import { changedSince, completionOf, postpone, selectDue } from '../lib/chores';
 import { SessionExpiredError } from '../lib/errors';
+import { USERS } from '../lib/users';
 import type { Chore, RowStatus, User } from '../types';
 
 const defaultClock = () => new Date();
 
-export function useChores(now: () => Date = defaultClock) {
+/*
+ * The statuses a poll may overwrite. Everything else is somebody mid-tap or a
+ * write of this board's own in flight or finished, and a poll landing on
+ * those would either yank a picker out from under a thumb or contradict what
+ * this board just did.
+ */
+const SETTLED: RowStatus[] = ['idle', 'moved', 'error'];
+
+type UseChoresOptions = {
+    now?: () => Date;
+    // Who a completion made elsewhere can be put down to. Injected the same
+    // way the clock is, so the tests do not need the build-time variable.
+    users?: User[];
+};
+
+export function useChores({ now = defaultClock, users = USERS }: UseChoresOptions = {}) {
     const [dueChores, setDueChores] = useState<Chore[]>([]);
     const [allChores, setAllChores] = useState<Chore[]>([]);
     const [rowStatus, setRowStatus] = useState<Record<number, RowStatus>>({});
@@ -18,7 +34,22 @@ export function useChores(now: () => Date = defaultClock) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<Error | null>(null);
 
+    /*
+     * Bumped when a refresh sets out and again when it lands, so a poll that
+     * overlapped one in any way can tell its answer is about a board that is
+     * no longer on screen.
+     */
+    const generation = useRef(0);
+    const polling = useRef(false);
+    // What a poll reads once its requests come back, rather than what it saw
+    // when it set out — a row tapped in the meantime is no longer the poll's.
+    const latest = useRef({ dueChores, rowStatus });
+    useEffect(() => {
+        latest.current = { dueChores, rowStatus };
+    });
+
     const refresh = useCallback(async () => {
+        generation.current += 1;
         setLoading(true);
         setError(null);
 
@@ -35,14 +66,126 @@ export function useChores(now: () => Date = defaultClock) {
         } catch (caught) {
             setError(caught as Error);
         } finally {
+            generation.current += 1;
             setLoading(false);
         }
     }, [now]);
 
     useEffect(() => {
         void refresh();
-        // Deliberately no focus listener and no interval: refresh is manual only.
     }, [refresh]);
+
+    /*
+     * Catches the board up with what happened elsewhere, without redrawing
+     * it. Unlike refresh it never replaces the list: rows do not appear,
+     * vanish or reorder under a thumb, and a row somebody is mid-tap on is
+     * left alone. New chores wait for a refresh or the day rollover.
+     *
+     * A row whose chore has changed in Donetick is only crossed off once its
+     * history confirms a completion of the occurrence on screen — a skip or a
+     * reschedule moves the due date just the same. Those instead take on
+     * Donetick's copy and read as moved, still to do, so a tap completes the
+     * occurrence that is now showing. A chore gone without a completion —
+     * archived, deleted — is left as drawn, and the completion's own check
+     * stands guard over it.
+     *
+     * Failures are silent bar a lapsed session: the board on screen is still
+     * what it was, just older, and the next poll tries again. A lapsed session
+     * is different — every tap would fail — so it goes to the banner.
+     */
+    const poll = useCallback(async () => {
+        if (polling.current) {
+            return;
+        }
+        polling.current = true;
+        const startedAt = generation.current;
+
+        try {
+            const fetched = await getChores();
+            const isSettled = (id: number) => SETTLED.includes(latest.current.rowStatus[id] ?? 'idle');
+            // Checked again once the answers are in: a row can be tapped while
+            // its history is on the way.
+            const changes = changedSince(
+                latest.current.dueChores.filter((chore) => isSettled(chore.id)),
+                fetched,
+            );
+            /*
+             * One chore's history failing costs that row, not the poll.
+             * Donetick answers a deleted chore's history with a 500, and a
+             * deleted chore would otherwise stall every other row until the
+             * next refresh.
+             */
+            const outcomes = await Promise.all(
+                changes.map(async ({ chore, current }) => {
+                    try {
+                        const history = await getChoreHistory(chore.id);
+                        return { chore, current, completion: completionOf(history, chore.nextDueDate) };
+                    } catch (caught) {
+                        if (caught instanceof SessionExpiredError) {
+                            throw caught;
+                        }
+                        return null;
+                    }
+                }),
+            );
+
+            if (generation.current !== startedAt) {
+                return;
+            }
+
+            const done: { id: number; user?: User }[] = [];
+            const moved = new Map<number, Chore>();
+            for (const outcome of outcomes) {
+                if (!outcome) {
+                    continue;
+                }
+                const { chore, current, completion } = outcome;
+                if (!isSettled(chore.id)) {
+                    continue;
+                }
+                if (completion) {
+                    const user = users.find((candidate) => candidate.id === completion.completedBy);
+                    done.push({ id: chore.id, user });
+                } else if (current?.isActive) {
+                    moved.set(chore.id, current);
+                }
+            }
+            if (done.length === 0 && moved.size === 0) {
+                return;
+            }
+
+            const replace = (chores: Chore[]) => chores.map((chore) => moved.get(chore.id) ?? chore);
+            setAllChores(replace);
+            setDueChores(replace);
+            setRowStatus((current) => {
+                const next = { ...current };
+                done.forEach(({ id }) => (next[id] = 'done'));
+                moved.forEach((_, id) => (next[id] = 'moved'));
+                return next;
+            });
+            setRowError((current) => {
+                const next = { ...current };
+                done.forEach(({ id }) => delete next[id]);
+                moved.forEach((_, id) => delete next[id]);
+                return next;
+            });
+            setRowCompletedBy((current) => {
+                const next = { ...current };
+                done.forEach(({ id, user }) => {
+                    if (user) {
+                        next[id] = user;
+                    }
+                });
+                return next;
+            });
+        } catch (caught) {
+            if (caught instanceof SessionExpiredError && generation.current === startedAt) {
+                setError(caught);
+            }
+        } finally {
+            polling.current = false;
+        }
+    }, [users]);
 
     const clearRowError = useCallback((id: number) => {
         setRowError((current) => {
@@ -177,6 +320,7 @@ export function useChores(now: () => Date = defaultClock) {
         loading,
         error,
         refresh,
+        poll,
         beginComplete,
         cancelComplete,
         complete,

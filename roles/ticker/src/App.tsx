@@ -8,6 +8,7 @@ import { SearchDialog } from './components/SearchDialog';
 import { useChores } from './hooks/useChores';
 import { useDayRollover } from './hooks/useDayRollover';
 import { useHourlyRender } from './hooks/useHourlyRender';
+import { usePolling } from './hooks/usePolling';
 import { usePublicOnly } from './hooks/usePublicOnly';
 import { filterPublic, searchChores } from './lib/chores';
 import { DONETICK_URL, LOCKED_PUBLIC } from './lib/config';
@@ -43,13 +44,14 @@ export default function App({
         loading,
         error,
         refresh,
+        poll,
         beginComplete,
         cancelComplete,
         complete,
         beginReschedule,
         cancelReschedule,
         reschedule,
-    } = useChores();
+    } = useChores({ users });
     const { publicOnly: publicOnlyPreferred, togglePublicOnly } = usePublicOnly();
     // The lock wins outright. A tablet that ran the ordinary board before the
     // kitchen one existed still has a preference sitting in its storage, and
@@ -78,6 +80,7 @@ export default function App({
     }, []);
 
     useDayRollover(() => window.location.reload());
+    usePolling(() => void poll());
     useHourlyRender();
 
     // Applied here rather than in useChores: the filter changes what is on

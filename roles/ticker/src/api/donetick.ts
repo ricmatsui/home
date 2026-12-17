@@ -1,6 +1,7 @@
+import { sameInstant } from '../lib/chores';
 import { ApiError, ChoreChangedError, NetworkError, SessionExpiredError } from '../lib/errors';
 import { createQueue } from '../lib/queue';
-import type { Chore } from '../types';
+import type { Chore, HistoryEntry } from '../types';
 
 const BASE = '/api/v1';
 
@@ -85,6 +86,16 @@ export async function getChore(id: number): Promise<Chore> {
 }
 
 /*
+ * Newest first. No trailing slash, like the single-chore read, and confirmed
+ * against the running server the same way: /chores/{id}/history/ answers a
+ * 301 back to it.
+ */
+export async function getChoreHistory(id: number): Promise<HistoryEntry[]> {
+    const body = await request<{ res?: HistoryEntry[] }>(`/chores/${id}/history`);
+    return body.res ?? [];
+}
+
+/*
  * Writes are serialised — completions and reschedules alike, since either one
  * moves the due date the other is checked against.
  */
@@ -106,16 +117,6 @@ export interface CompleteChoreOptions {
     id: number;
     dueDate: string | null;
     completedBy?: number;
-}
-
-// Date rather than string equality: Donetick may serialise the same instant
-// differently between two reads, and a due date that only looks different is
-// not a chore that changed.
-function sameInstant(a: string | null, b: string | null): boolean {
-    if (a === null || b === null) {
-        return a === b;
-    }
-    return new Date(a).getTime() === new Date(b).getTime();
 }
 
 /*

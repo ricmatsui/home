@@ -14,18 +14,20 @@ that UI is more than you want in your hand while walking around the house.
 ## Scope
 
 In scope: list chores overdue or due within the next 24 hours, mark one done,
-credit that completion to a member of the household, refresh manually, reload
-once the local date turns over, hide the chores Donetick marks private, leave
+credit that completion to a member of the household, refresh manually, cross
+off what was completed elsewhere, reload once the local date turns over, hide the chores Donetick marks private, leave
 out the chores Donetick will not accept a completion for yet, mark the ones
 falling tomorrow rather than today, show a chore's description underneath it
 when it has one, refuse a completion whose chore has moved on since the board
 was drawn.
 
 Out of scope, on purpose: undo, creating/editing chores, anything due further
-out, polling for chores, signing in as a person, offline support,
-notifications.
+out, picking up new chores between refreshes, signing in as a person, offline
+support, notifications.
 
-The one automatic refresh is the day rollover, and it is not polling. Every
+The one automatic refresh is the day rollover. The poll described under
+**Catching up with other devices** is not a refresh: it never redraws the list.
+Every
 time claim on the board — the rolling window, "in 3 hours", the tomorrow badge
 — is measured from the moment of the last fetch, and this app runs on a wall
 tablet nobody reloads, so left alone overnight it keeps rendering yesterday's
@@ -122,7 +124,8 @@ people inside the key owner's own circle.
 ## Completing from a board that has gone stale
 
 This app runs on a wall tablet nobody reloads, and the only automatic refresh
-is the day rollover. So the board on screen can be hours old, and in that time
+is the day rollover. The poll below shrinks the gap to five minutes, but only
+for chores it can confirm, and a tap can land inside those five minutes. So the board on screen can be hours old, and in that time
 somebody else — in Donetick, or on a phone looking at this same app — may have
 already cleared a chore. Donetick then rolls the chore forward to its next
 occurrence, and a tap on the stale row completes *that* one: the chore is
@@ -155,7 +158,53 @@ existing error path — not in the banner, which blocks the whole board. The res
 of the list stays tappable, and the queue does not wedge on a refused slot.
 There is deliberately no auto-refresh and no retry: refreshing would clear
 every other row's state along with the error, and retrying is the thing this
-guard exists to prevent.
+guard exists to prevent. The next poll settles the row once it can tell what
+happened: crossed off if the chore was completed, or moved if not.
+
+## Catching up with other devices
+
+Every five minutes, and the moment the page becomes visible again, the board
+re-reads the chore list and compares it with what it drew. It never swaps the
+list in. Rows do not appear, vanish or reorder under a thumb, and new chores
+wait for a refresh or the day rollover. It skips ticks while the page is
+hidden.
+
+A changed due date says something happened, not what. A completion, a skip
+and a reschedule all roll the chore forward. So for each row whose chore
+changed, the board reads `GET /chores/{id}/history` and crosses the row off
+only when there is a completion stamped with the due date on screen. Donetick
+stamps every history entry with the due date the chore had when it was
+written, so a match is that occurrence and no other. The row then reads
+`Done · <name>` when the person is on the roster, and plain struck when not.
+
+Anything else that changed is not a completion. A chore still active takes
+on Donetick's copy and reads as moved, still to do, so a tap completes the
+occurrence now showing. A chore gone with no completion (archived, deleted)
+is left as drawn, and the completion's own check covers it.
+
+**It only touches settled rows.** `idle`, `moved` and `error` rows can be
+caught up. A row being picked, rescheduled or sent, or one this board
+completed itself, is never touched. Status is checked when the poll sets out
+and again when its answers land, because a row can be tapped while its
+history is on the way.
+
+**A poll that overlaps a refresh is thrown away.** A refresh bumps a
+generation counter when it starts and again when it lands. Otherwise a history
+answer about the old row would cross off the new occurrence the refresh just
+drew.
+
+**Failures are silent, bar a lapsed session.** If a poll fails, the board is
+just older, and the next poll tries again. A banner every time the tablet's
+Wi-Fi blinks would be worse than that. A lapsed session is different: every
+tap would fail, so it goes to the banner. One chore's history failing costs
+only that row. Donetick answers a deleted chore's history with a 500, and that
+must not hold up the rest.
+
+Why polling and not Donetick's realtime feed: as of v0.1.79 that feed is SSE
+only (the WebSocket is gone). It authenticates with a JWT, cookie or
+single-use ticket, never the `secretkey` API key nginx injects, and it is
+gated on a plus subscription. Using it would mean storing a password and
+logging in from a sidecar, all against an API that already changed once.
 
 ## How it fits together
 
@@ -205,6 +254,7 @@ roles/ticker/
     hooks/useChores.ts           chores, per-row state, loading, errors
     hooks/usePublicOnly.ts       the Public toggle, persisted to localStorage
     hooks/useDayRollover.ts      reloads the page when the local date changes
+    hooks/usePolling.ts          five-minute tick for catching up, visible only
     components/                  ChoreList, ChoreRow, RefreshButton,
                                  PublicFilterButton, ErrorBanner
     App.tsx                      composition only

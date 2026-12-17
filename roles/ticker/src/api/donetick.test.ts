@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     completeChore,
     getChore,
+    getChoreHistory,
     getChores,
     REQUEST_TIMEOUT_MS,
     rescheduleChore,
@@ -142,6 +143,36 @@ describe('getChore', () => {
         vi.mocked(fetch).mockResolvedValue(jsonResponse({ res: chore }));
 
         await expect(getChore(42)).resolves.toEqual(chore);
+    });
+});
+
+describe('getChoreHistory', () => {
+    beforeEach(() => {
+        vi.stubGlobal('fetch', vi.fn());
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    // Confirmed against the running server: /chores/{id}/history answers 200
+    // and /chores/{id}/history/ a 301, which would read as a lapsed session.
+    it('requests the history without a trailing slash', async () => {
+        vi.mocked(fetch).mockResolvedValue(jsonResponse({ res: [] }));
+
+        await getChoreHistory(42);
+
+        expect(fetch).toHaveBeenCalledWith(
+            '/api/v1/chores/42/history',
+            expect.objectContaining({ redirect: 'manual' }),
+        );
+    });
+
+    it('unwraps the res envelope', async () => {
+        const history = [{ status: 1, dueDate: '2026-08-15T12:00:00Z', completedBy: 2 }];
+        vi.mocked(fetch).mockResolvedValue(jsonResponse({ res: history }));
+
+        await expect(getChoreHistory(42)).resolves.toEqual(history);
     });
 });
 

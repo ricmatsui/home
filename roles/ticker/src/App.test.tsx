@@ -72,7 +72,7 @@ describe('App', () => {
         expect(screen.getByText('in 5 hours')).toBeInTheDocument();
     });
 
-    it('counts the time remaining down each hour without refetching', async () => {
+    it('counts the time remaining down each hour without a fetch to do it', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         vi.setSystemTime(new Date('2026-09-05T09:00:00'));
         vi.mocked(api.getChores).mockResolvedValue([
@@ -86,12 +86,14 @@ describe('App', () => {
         render(<App />);
         expect(await screen.findByText('in 5 hours')).toBeInTheDocument();
 
+        // The polls inside the hour never answer, so the new label can only
+        // have come from the re-render.
+        vi.mocked(api.getChores).mockReturnValue(new Promise(() => {}));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(HOURLY_MS);
         });
 
         expect(screen.getByText('in 4 hours')).toBeInTheDocument();
-        expect(api.getChores).toHaveBeenCalledTimes(1);
     });
 
     it('leaves out a chore due beyond the next day', async () => {

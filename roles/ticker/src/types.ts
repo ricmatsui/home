@@ -39,6 +39,18 @@ export type RowStatus =
     | 'error';
 
 /*
+ * One line of a chore's history in Donetick. `dueDate` is the due date the
+ * chore had when the entry was written, so it says which occurrence was
+ * completed or skipped. `status` is 1 for a completion; everything else —
+ * skipped, pending approval, rejected — is not one.
+ */
+export type HistoryEntry = {
+    status: number;
+    dueDate: string | null;
+    completedBy: number;
+};
+
+/*
  * Somebody a completion can be credited to. `id` is Donetick's `userId` — the
  * value its API takes as `completedBy` — not the membership `id` that
  * /circles/members returns alongside it.

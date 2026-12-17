@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+    changedSince,
+    completionOf,
     filterDue,
     filterPublic,
     formatDue,
@@ -10,7 +12,7 @@ import {
     selectDue,
     sortChores,
 } from './chores';
-import type { Chore } from '../types';
+import type { Chore, HistoryEntry } from '../types';
 
 const NOW = new Date('2026-08-15T12:00:00Z');
 
@@ -445,5 +447,78 @@ describe('postpone', () => {
 
         expect(moved).toBe(localIso(2026, 11, 1, 9));
         expect(new Date(moved).getTime() - local(2026, 10, 31, 9).getTime()).toBe(25 * 3600_000);
+    });
+});
+
+describe('changedSince', () => {
+    it('passes over a chore Donetick still has as drawn', () => {
+        expect(changedSince([chore({ id: 1 })], [chore({ id: 1 })])).toEqual([]);
+    });
+
+    // The same instant, written two ways, is not a change.
+    it('compares due dates as instants', () => {
+        const board = [chore({ id: 1, nextDueDate: '2026-08-10T12:00:00Z' })];
+        const fetched = [chore({ id: 1, nextDueDate: '2026-08-10T12:00:00.000Z' })];
+
+        expect(changedSince(board, fetched)).toEqual([]);
+    });
+
+    it('reports a moved due date alongside Donetick\'s copy', () => {
+        const drawn = chore({ id: 1 });
+        const current = chore({ id: 1, nextDueDate: '2026-08-17T12:00:00Z' });
+
+        expect(changedSince([drawn], [current])).toEqual([{ chore: drawn, current }]);
+    });
+
+    it('reports a chore that went inactive', () => {
+        const drawn = chore({ id: 1 });
+        const current = chore({ id: 1, isActive: false });
+
+        expect(changedSince([drawn], [current])).toEqual([{ chore: drawn, current }]);
+    });
+
+    it('reports a chore gone from the list, with no copy', () => {
+        const drawn = chore({ id: 1 });
+
+        expect(changedSince([drawn], [])).toEqual([{ chore: drawn, current: undefined }]);
+    });
+
+    // New chores wait for a refresh; this only ever talks about the board.
+    it('says nothing about chores that are not on the board', () => {
+        expect(changedSince([], [chore({ id: 9 })])).toEqual([]);
+    });
+});
+
+describe('completionOf', () => {
+    const DUE = '2026-08-10T12:00:00Z';
+
+    function entry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
+        return { status: 1, dueDate: DUE, completedBy: 1, ...overrides };
+    }
+
+    it('finds the completion of the occurrence on screen', () => {
+        const completion = entry({ completedBy: 2 });
+
+        expect(completionOf([completion], DUE)).toBe(completion);
+    });
+
+    it('matches the due date as an instant', () => {
+        const completion = entry({ dueDate: '2026-08-10T12:00:00.000Z' });
+
+        expect(completionOf([completion], DUE)).toBe(completion);
+    });
+
+    // A skip moves the due date exactly as a completion does.
+    it('does not take a skip for a completion', () => {
+        expect(completionOf([entry({ status: 2 })], DUE)).toBeUndefined();
+    });
+
+    it('does not take one awaiting approval for a completion', () => {
+        expect(completionOf([entry({ status: 3 })], DUE)).toBeUndefined();
+    });
+
+    // Every recurring chore has completions; only this occurrence's counts.
+    it('ignores the completion of an earlier occurrence', () => {
+        expect(completionOf([entry({ dueDate: '2026-08-03T12:00:00Z' })], DUE)).toBeUndefined();
     });
 });

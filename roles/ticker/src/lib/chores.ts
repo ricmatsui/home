@@ -1,4 +1,4 @@
-import type { Chore } from '../types';
+import type { Chore, HistoryEntry } from '../types';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -193,4 +193,50 @@ export function postpone(nextDueDate: string, days: number, now: Date): string {
         due.getSeconds(),
         due.getMilliseconds(),
     ).toISOString();
+}
+
+// Date rather than string equality: Donetick may serialise the same instant
+// differently between two reads, and a due date that only looks different is
+// not a chore that changed.
+export function sameInstant(a: string | null, b: string | null): boolean {
+    if (a === null || b === null) {
+        return a === b;
+    }
+    return new Date(a).getTime() === new Date(b).getTime();
+}
+
+/*
+ * The chores on the board that Donetick no longer has as they were drawn: the
+ * due date moved, or the chore went inactive or disappeared. `current` is
+ * Donetick's copy, absent when the chore is gone from the list altogether.
+ *
+ * A change here is only a hint. A completion, a skip and a reschedule all
+ * move the due date, so this cannot say which one happened — see
+ * completionOf.
+ */
+export function changedSince(
+    board: Chore[],
+    fetched: Chore[],
+): { chore: Chore; current?: Chore }[] {
+    const byId = new Map(fetched.map((chore) => [chore.id, chore]));
+    return board.flatMap((chore) => {
+        const current = byId.get(chore.id);
+        if (current && current.isActive && sameInstant(current.nextDueDate, chore.nextDueDate)) {
+            return [];
+        }
+        return [{ chore, current }];
+    });
+}
+
+/*
+ * The completion of the occurrence the board is showing, if there is one.
+ * Donetick stamps every history entry with the due date the chore had when it
+ * was written, so a completion whose stamp matches is that occurrence and no
+ * other — an older completion of the same chore stamps an older date.
+ */
+export function completionOf(
+    history: HistoryEntry[],
+    dueDate: string | null,
+): HistoryEntry | undefined {
+    return history.find((entry) => entry.status === 1 && sameInstant(entry.dueDate, dueDate));
 }

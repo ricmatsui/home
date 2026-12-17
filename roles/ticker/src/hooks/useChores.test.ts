@@ -2,8 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChores } from './useChores';
 import * as api from '../api/donetick';
-import { ApiError, ChoreChangedError, SessionExpiredError } from '../lib/errors';
-import type { Chore } from '../types';
+import { ApiError, ChoreChangedError, NetworkError, SessionExpiredError } from '../lib/errors';
+import type { Chore, HistoryEntry } from '../types';
 
 const NOW = new Date('2026-08-15T12:00:00Z');
 const clock = () => NOW;
@@ -24,6 +24,7 @@ function chore(overrides: Partial<Chore> = {}): Chore {
 
 beforeEach(() => {
     vi.spyOn(api, 'getChores').mockResolvedValue([]);
+    vi.spyOn(api, 'getChoreHistory').mockResolvedValue([]);
     vi.spyOn(api, 'completeChore').mockResolvedValue(undefined);
     vi.spyOn(api, 'rescheduleChore').mockResolvedValue(undefined);
 });
@@ -40,7 +41,7 @@ describe('useChores', () => {
             chore({ id: 3, nextDueDate: '2026-09-01T12:00:00Z' }),
         ]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
 
         await waitFor(() => expect(result.current.loading).toBe(false));
         expect(result.current.dueChores.map((c) => c.id)).toEqual([2, 1]);
@@ -49,7 +50,7 @@ describe('useChores', () => {
     it('marks a row done after the API succeeds', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -67,7 +68,7 @@ describe('useChores', () => {
     it('holds the row open for a choice before anything is sent', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         act(() => {
@@ -81,7 +82,7 @@ describe('useChores', () => {
     it('closes the row again when the choice is cancelled', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         act(() => {
@@ -98,7 +99,7 @@ describe('useChores', () => {
     it('credits the completion to the person it was told about', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -122,7 +123,7 @@ describe('useChores', () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
         vi.mocked(api.completeChore).mockRejectedValueOnce(new ApiError(400, 'Nope'));
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -139,7 +140,7 @@ describe('useChores', () => {
     it('keeps the completed chore in the list', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -155,7 +156,7 @@ describe('useChores', () => {
             new ApiError(400, 'Chore is out of completion window'),
         );
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -178,7 +179,7 @@ describe('useChores', () => {
             chore({ id: 5, nextDueDate: '2026-08-11T09:00:00Z' }),
         ]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -198,7 +199,7 @@ describe('useChores', () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
         vi.mocked(api.completeChore).mockRejectedValue(new ChoreChangedError());
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -214,7 +215,7 @@ describe('useChores', () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
         vi.mocked(api.completeChore).mockRejectedValue(new SessionExpiredError());
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -227,7 +228,7 @@ describe('useChores', () => {
     it('sets the global error when the initial load fails', async () => {
         vi.mocked(api.getChores).mockRejectedValue(new SessionExpiredError());
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
 
         await waitFor(() => expect(result.current.error).toBeInstanceOf(SessionExpiredError));
         expect(result.current.loading).toBe(false);
@@ -236,7 +237,7 @@ describe('useChores', () => {
     it('refresh refetches and clears completed row state', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -257,7 +258,7 @@ describe('useChores', () => {
     it('keeps completed row state until the refresh actually returns', async () => {
         vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5 })]);
 
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         await act(async () => {
@@ -275,7 +276,7 @@ describe('useChores', () => {
     });
 
     it('does not fetch on its own after mounting', async () => {
-        const { result } = renderHook(() => useChores(clock));
+        const { result } = renderHook(() => useChores({ now: clock }));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         const callsAfterMount = vi.mocked(api.getChores).mock.calls.length;
@@ -288,7 +289,7 @@ describe('useChores', () => {
     describe('rescheduling', () => {
         async function loaded(chores: Chore[]) {
             vi.mocked(api.getChores).mockResolvedValue(chores);
-            const hook = renderHook(() => useChores(clock));
+            const hook = renderHook(() => useChores({ now: clock }));
             await waitFor(() => expect(hook.result.current.loading).toBe(false));
             return hook.result;
         }
@@ -422,6 +423,276 @@ describe('useChores', () => {
             expect(api.completeChore).toHaveBeenCalledWith(
                 expect.objectContaining({ id: 5, dueDate: '2026-08-18T12:00:00.000Z' }),
             );
+        });
+    });
+
+    describe('polling', () => {
+        const DUE = '2026-08-10T12:00:00Z';
+        const NEXT = '2026-08-17T12:00:00Z';
+        const USERS = [
+            { name: 'Jane', id: 1 },
+            { name: 'John', id: 2 },
+        ];
+
+        function completed(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
+            return { status: 1, dueDate: DUE, completedBy: 2, ...overrides };
+        }
+
+        async function loaded(chores: Chore[]) {
+            vi.mocked(api.getChores).mockResolvedValue(chores);
+            const hook = renderHook(() => useChores({ now: clock, users: USERS }));
+            await waitFor(() => expect(hook.result.current.loading).toBe(false));
+            return hook.result;
+        }
+
+        // What Donetick says now, for the poll to find.
+        function donetickHas(chores: Chore[], history: HistoryEntry[] = []) {
+            vi.mocked(api.getChores).mockResolvedValue(chores);
+            vi.mocked(api.getChoreHistory).mockResolvedValue(history);
+        }
+
+        it('crosses off a row completed elsewhere and says who did it', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })], [completed()]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBe('done');
+            expect(result.current.rowCompletedBy[5]).toEqual({ name: 'John', id: 2 });
+            expect(api.getChoreHistory).toHaveBeenCalledWith(5);
+        });
+
+        // The board still shows what was done, not the occurrence after it.
+        it('keeps the completed row as it was drawn', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })], [completed()]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.dueChores.map((c) => [c.id, c.nextDueDate])).toEqual([[5, DUE]]);
+        });
+
+        it('crosses off a one-off chore that left the list on completion', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([], [completed()]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBe('done');
+        });
+
+        // Nobody to name is not a reason to leave the row looking undone.
+        it('crosses off without a name when the person is not on the roster', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })], [completed({ completedBy: 9 })]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBe('done');
+            expect(result.current.rowCompletedBy[5]).toBeUndefined();
+        });
+
+        // A moved due date is not a confirmed completion.
+        it('reads a chore skipped elsewhere as moved, not done', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })], [completed({ status: 2 })]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBe('moved');
+            expect(result.current.dueChores[0].nextDueDate).toBe(NEXT);
+        });
+
+        it('completes a chore moved elsewhere against its new due date', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+            await act(async () => {
+                await result.current.complete(5);
+            });
+
+            expect(api.completeChore).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 5, dueDate: NEXT }),
+            );
+        });
+
+        it('leaves a chore gone without a completion as drawn', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBeUndefined();
+            expect(result.current.dueChores.map((c) => c.id)).toEqual([5]);
+        });
+
+        it('reads no history for a chore that has not changed', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            donetickHas([chore({ id: 5 })]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(api.getChoreHistory).not.toHaveBeenCalled();
+            expect(result.current.rowStatus).toEqual({});
+        });
+
+        it('neither adds nor reorders rows', async () => {
+            const result = await loaded([chore({ id: 5, priority: 1 }), chore({ id: 6, priority: 2 })]);
+            donetickHas([
+                chore({ id: 7, priority: 1 }),
+                chore({ id: 6, priority: 1 }),
+                chore({ id: 5, priority: 1, nextDueDate: NEXT }),
+            ]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.dueChores.map((c) => c.id)).toEqual([5, 6]);
+        });
+
+        // The picker stays open under the thumb that opened it.
+        it('leaves a row somebody is mid-tap on alone', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            act(() => {
+                result.current.beginComplete(5);
+            });
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })], [completed()]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBe('picking');
+            expect(api.getChoreHistory).not.toHaveBeenCalled();
+        });
+
+        it('leaves a row tapped while its history was on the way alone', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5, nextDueDate: NEXT })]);
+            let answer!: (history: HistoryEntry[]) => void;
+            vi.mocked(api.getChoreHistory).mockReturnValue(
+                new Promise((resolve) => {
+                    answer = resolve;
+                }),
+            );
+
+            let polled!: Promise<void>;
+            act(() => {
+                polled = result.current.poll();
+            });
+            await waitFor(() => expect(api.getChoreHistory).toHaveBeenCalled());
+            act(() => {
+                result.current.beginComplete(5);
+            });
+            await act(async () => {
+                answer([completed()]);
+                await polled;
+            });
+
+            expect(result.current.rowStatus[5]).toBe('picking');
+        });
+
+        // The refused stale tap is exactly what a poll explains.
+        it('clears the error on a row it crosses off', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            vi.mocked(api.completeChore).mockRejectedValue(new ChoreChangedError());
+            await act(async () => {
+                await result.current.complete(5);
+            });
+            donetickHas([chore({ id: 5, nextDueDate: NEXT })], [completed()]);
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBe('done');
+            expect(result.current.rowError[5]).toBeUndefined();
+        });
+
+        it('settles the other rows when one history read fails', async () => {
+            const result = await loaded([chore({ id: 5 }), chore({ id: 6 })]);
+            vi.mocked(api.getChores).mockResolvedValue([]);
+            vi.mocked(api.getChoreHistory).mockImplementation((id) =>
+                id === 5
+                    ? Promise.reject(new ApiError(500, 'Failed to retrieve chore'))
+                    : Promise.resolve([completed()]),
+            );
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.rowStatus[5]).toBeUndefined();
+            expect(result.current.rowStatus[6]).toBe('done');
+            expect(result.current.error).toBeNull();
+        });
+
+        it('discards an answer that overlapped a refresh', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            vi.mocked(api.getChores).mockResolvedValue([chore({ id: 5, nextDueDate: NEXT })]);
+            let answer!: (history: HistoryEntry[]) => void;
+            vi.mocked(api.getChoreHistory).mockReturnValue(
+                new Promise((resolve) => {
+                    answer = resolve;
+                }),
+            );
+
+            let polled!: Promise<void>;
+            act(() => {
+                polled = result.current.poll();
+            });
+            await waitFor(() => expect(api.getChoreHistory).toHaveBeenCalled());
+            await act(async () => {
+                await result.current.refresh();
+            });
+            await act(async () => {
+                answer([completed()]);
+                await polled;
+            });
+
+            // The refreshed row is the next occurrence, which nobody has done.
+            expect(result.current.rowStatus[5]).toBeUndefined();
+        });
+
+        it('stays quiet when Donetick cannot be reached', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            vi.mocked(api.getChores).mockRejectedValue(new NetworkError());
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.error).toBeNull();
+            expect(result.current.dueChores.map((c) => c.id)).toEqual([5]);
+        });
+
+        it('puts a lapsed session up in the banner', async () => {
+            const result = await loaded([chore({ id: 5 })]);
+            vi.mocked(api.getChores).mockRejectedValue(new SessionExpiredError());
+
+            await act(async () => {
+                await result.current.poll();
+            });
+
+            expect(result.current.error).toBeInstanceOf(SessionExpiredError);
         });
     });
 });
