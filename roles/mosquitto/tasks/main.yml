@@ -75,6 +75,32 @@
                 delay: 5m
               update_config:
                 order: stop-first
+
+          mosquitto-log:
+            image: "{{ mosquitto_image }}"
+            networks:
+              - mosquitto
+            user: 1000:1000
+            command:
+              - sh
+              - -c
+              - >-
+                mosquitto_sub -h mosquitto -t 'notify/#' -F %J
+                | awk '{ gsub(/"picture":"[^"]*"/, "\"picture\":\"(omitted)\""); print; fflush() }'
+            deploy:
+              mode: replicated
+              replicas: 1
+              labels:
+                - "home.scheduler.replicas=1"
+                - "home.scheduler.priority=40"
+              resources:
+                limits:
+                  cpus: '0.10'
+                  memory: 20M
+              restart_policy:
+                delay: 30s
+              update_config:
+                order: stop-first
         networks:
           mosquitto: {}
           traefik_traefik:
