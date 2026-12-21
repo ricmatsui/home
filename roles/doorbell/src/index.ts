@@ -8,6 +8,7 @@ import { Frame, grabFrame, saveFrame } from './frames.js';
 import { annotate, writeResult } from './annotate.js';
 import { connectMqtt } from './mqtt.js';
 import { createFrigateEvents } from './frigate.js';
+import { encodeReplay } from './replay.js';
 import { CAMERA_NOTIFICATION_TOPIC, parseCameraNotification } from './notifications.js';
 import { createLogger, elapsedMs } from './log.js';
 import { metrics } from './metrics.js';
@@ -137,9 +138,43 @@ const queue = new SerialQueue<Frame>({
     },
 });
 
-/** Published as it arrives, then queued for inference. */
+interface Recording {
+    openedAt: Date;
+    frames: Buffer[];
+}
+
+/**
+ * The open window's frames, in arrival order. Membership is by arrival rather than
+ * by timestamp: a notification picture can be stamped before the window it opened.
+ */
+let recording: Recording | null = null;
+
+/** Chained, so shutdown can let the last window publish before the broker goes. */
+let replays: Promise<void> = Promise.resolve();
+
+async function replayWindow(window: Recording & { closedAt: Date }): Promise<void> {
+    if (window.frames.length === 0) {
+        log.debug('nothing to replay, no frames received');
+        return;
+    }
+
+    try {
+        broker.publishWindow(await encodeReplay(window.frames), {
+            opened_at: window.openedAt.toISOString(),
+            closed_at: window.closedAt.toISOString(),
+            frames: window.frames.length,
+        });
+        metrics.increment('replay', { result: 'ok' });
+    } catch (error) {
+        log.error('failed to replay window', { frames: window.frames.length, error });
+        metrics.increment('replay', { result: 'error' });
+    }
+}
+
+/** Published as it arrives, recorded into the open window, then queued for inference. */
 function receive(frame: Frame): void {
     broker.publishFrame(frame.raw, { at: frame.at.toISOString(), source: frame.source });
+    recording?.frames.push(frame.raw);
     queue.push(frame);
 }
 
@@ -172,12 +207,18 @@ const activityWindow = new ActivityWindow({
             log.info('window open', { window_ms: config.windowMs, poll_ms: config.pollMs });
             broker.setWindowOpen(true);
             frigateEvents.openWindow();
+            recording = { openedAt: new Date(), frames: [] };
         },
         onTick: (signal) => tick(signal),
         onClose: () => {
             log.info('window closed', { queue_depth: queue.size, cat_present: presence.present });
             frigateEvents.closeWindow();
             broker.setWindowOpen(false);
+            if (recording) {
+                const window = { ...recording, closedAt: new Date() };
+                recording = null;
+                replays = replays.then(() => replayWindow(window));
+            }
         },
     },
 });
@@ -251,6 +292,7 @@ async function shutdown(code: number): Promise<void> {
         await subscription.close();
         await queue.drain();
         await frigateEvents.drain();
+        await replays;
         await broker.end();
         await new Promise<void>((resolve) => metrics.close(() => resolve()));
     } catch (error) {

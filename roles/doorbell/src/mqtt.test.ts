@@ -16,11 +16,13 @@ test('topics are stable', () => {
         frameAttributes: 'doorbell/frame/attributes',
         catImage: 'doorbell/cat/image',
         catAttributes: 'doorbell/cat/attributes',
+        windowImage: 'doorbell/window/image',
+        windowAttributes: 'doorbell/window/attributes',
         frigateCommand: 'frigate/example_camera/enabled/set',
     });
 });
 
-test('publishes four discovery configs on homeassistant topics', () => {
+test('publishes five discovery configs on homeassistant topics', () => {
     const payloads = discoveryPayloads('example_camera');
 
     assert.deepEqual(payloads.map((entry) => entry.topic), [
@@ -28,6 +30,7 @@ test('publishes four discovery configs on homeassistant topics', () => {
         'homeassistant/binary_sensor/doorbell/activity/config',
         'homeassistant/image/doorbell/frame/config',
         'homeassistant/image/doorbell/cat/config',
+        'homeassistant/image/doorbell/window/config',
     ]);
 });
 
@@ -40,7 +43,7 @@ test('every entity has a unique id, availability, and the shared device', () => 
         uniqueIds.add(payload.unique_id as string);
     }
 
-    assert.equal(uniqueIds.size, 4);
+    assert.equal(uniqueIds.size, 5);
 });
 
 test('the cat sensor is an occupancy binary sensor on the cat topic', () => {
@@ -73,6 +76,14 @@ test('the cat image carries its attributes beside it', () => {
     assert.equal(payload.image_topic, 'doorbell/cat/image');
     assert.equal(payload.json_attributes_topic, 'doorbell/cat/attributes');
     assert.equal(payload.content_type, 'image/jpeg');
+});
+
+test('the window image is an animated webp with its attributes beside it', () => {
+    const { payload } = discoveryPayloads('example_camera')[4];
+
+    assert.equal(payload.image_topic, 'doorbell/window/image');
+    assert.equal(payload.json_attributes_topic, 'doorbell/window/attributes');
+    assert.equal(payload.content_type, 'image/webp');
 });
 
 function makeHeartbeat(intervalMs = 30_000) {

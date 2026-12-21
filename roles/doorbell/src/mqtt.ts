@@ -14,6 +14,8 @@ export interface Topics {
     frameAttributes: string;
     catImage: string;
     catAttributes: string;
+    windowImage: string;
+    windowAttributes: string;
     frigateCommand: string;
 }
 
@@ -26,6 +28,8 @@ export function topics(camera: string): Topics {
         frameAttributes: 'doorbell/frame/attributes',
         catImage: 'doorbell/cat/image',
         catAttributes: 'doorbell/cat/attributes',
+        windowImage: 'doorbell/window/image',
+        windowAttributes: 'doorbell/window/attributes',
         frigateCommand: `frigate/${camera}/enabled/set`,
     };
 }
@@ -88,6 +92,17 @@ export function discoveryPayloads(camera: string): Array<{ topic: string; payloa
                 json_attributes_topic: topic.catAttributes,
             },
         },
+        {
+            topic: 'homeassistant/image/doorbell/window/config',
+            payload: {
+                ...base,
+                name: 'Window',
+                unique_id: 'doorbell_window',
+                image_topic: topic.windowImage,
+                content_type: 'image/webp',
+                json_attributes_topic: topic.windowAttributes,
+            },
+        },
     ];
 }
 
@@ -99,6 +114,12 @@ export interface FrameAttributes {
 
 export interface CatAttributes extends FrameAttributes {
     detections: Array<{ label: string; box: Box }>;
+}
+
+export interface WindowAttributes {
+    opened_at: string;
+    closed_at: string;
+    frames: number;
 }
 
 export interface Heartbeat {
@@ -134,6 +155,8 @@ export interface DoorbellMqtt {
     publishFrame(image: Buffer, attributes: FrameAttributes): void;
     /** A frame the model saw a cat in, marked up. */
     publishCat(image: Buffer, attributes: CatAttributes): void;
+    /** Every frame an activity window received, animated, once it has closed. */
+    publishWindow(replay: Buffer, attributes: WindowAttributes): void;
     subscribeToCameraNotifications(onNotification: (data: string) => Promise<void>): Promise<void>;
     end(): Promise<void>;
 }
@@ -247,6 +270,10 @@ export async function connectMqtt(options: {
 
         publishCat(image: Buffer, attributes: CatAttributes): void {
             publishImage(topic.catImage, topic.catAttributes, image, attributes);
+        },
+
+        publishWindow(replay: Buffer, attributes: WindowAttributes): void {
+            publishImage(topic.windowImage, topic.windowAttributes, replay, attributes);
         },
 
         async subscribeToCameraNotifications(onNotification: (data: string) => Promise<void>): Promise<void> {
