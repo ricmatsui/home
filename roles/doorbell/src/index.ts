@@ -117,7 +117,13 @@ const queue = new SerialQueue<Frame>({
             body: { detections, boxes },
         });
 
-        broker.publishDetection(buffer, frame.at);
+        if (cat) {
+            broker.publishCat(buffer, {
+                at: frame.at.toISOString(),
+                source: frame.source,
+                detections: detections.map((detection, index) => ({ label: detection.label, box: boxes[index] })),
+            });
+        }
         presence.recordDetection(cat);
         metrics.increment('frame.processed', { verdict: cat ? 'cat' : 'nocat', source: frame.source });
 
@@ -131,9 +137,15 @@ const queue = new SerialQueue<Frame>({
     },
 });
 
+/** Published as it arrives, then queued for inference. */
+function receive(frame: Frame): void {
+    broker.publishFrame(frame.raw, { at: frame.at.toISOString(), source: frame.source });
+    queue.push(frame);
+}
+
 async function tick(signal: AbortSignal): Promise<void> {
     try {
-        queue.push(await grabFrame({
+        receive(await grabFrame({
             go2rtcUrl: config.go2rtcUrl,
             stream: config.go2rtcStream,
             framesPath: config.framesPath,
@@ -208,7 +220,7 @@ await broker.subscribeToCameraNotifications(async (data) => {
     activityWindow.onEvent();
 
     try {
-        queue.push(await saveFrame({
+        receive(await saveFrame({
             framesPath: config.framesPath,
             at: notification.at,
             source: 'notification',

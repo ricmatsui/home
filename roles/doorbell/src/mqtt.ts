@@ -1,6 +1,8 @@
 import mqtt, { MqttClient } from 'mqtt';
 import { createLogger, elapsedMs } from './log.js';
 import { CAMERA_NOTIFICATION_TOPIC } from './notifications.js';
+import type { FrameSource } from './annotate.js';
+import type { Box } from './vision.js';
 
 const log = createLogger('mqtt');
 
@@ -8,8 +10,10 @@ export interface Topics {
     availability: string;
     cat: string;
     activity: string;
-    image: string;
-    lastDetection: string;
+    frameImage: string;
+    frameAttributes: string;
+    catImage: string;
+    catAttributes: string;
     frigateCommand: string;
 }
 
@@ -18,8 +22,10 @@ export function topics(camera: string): Topics {
         availability: 'doorbell/availability',
         cat: 'doorbell/cat/state',
         activity: 'doorbell/activity/state',
-        image: 'doorbell/detection/image',
-        lastDetection: 'doorbell/detection/last/state',
+        frameImage: 'doorbell/frame/image',
+        frameAttributes: 'doorbell/frame/attributes',
+        catImage: 'doorbell/cat/image',
+        catAttributes: 'doorbell/cat/attributes',
         frigateCommand: `frigate/${camera}/enabled/set`,
     };
 }
@@ -61,26 +67,38 @@ export function discoveryPayloads(camera: string): Array<{ topic: string; payloa
             },
         },
         {
-            topic: 'homeassistant/image/doorbell/detection/config',
+            topic: 'homeassistant/image/doorbell/frame/config',
             payload: {
                 ...base,
-                name: 'Detection',
-                unique_id: 'doorbell_detection',
-                image_topic: topic.image,
+                name: 'Frame',
+                unique_id: 'doorbell_frame',
+                image_topic: topic.frameImage,
                 content_type: 'image/jpeg',
+                json_attributes_topic: topic.frameAttributes,
             },
         },
         {
-            topic: 'homeassistant/sensor/doorbell/last_detection/config',
+            topic: 'homeassistant/image/doorbell/cat/config',
             payload: {
                 ...base,
-                name: 'Last detection',
-                unique_id: 'doorbell_last_detection',
-                device_class: 'timestamp',
-                state_topic: topic.lastDetection,
+                name: 'Cat',
+                unique_id: 'doorbell_cat_image',
+                image_topic: topic.catImage,
+                content_type: 'image/jpeg',
+                json_attributes_topic: topic.catAttributes,
             },
         },
     ];
+}
+
+/** Carried beside each image, so the moment it shows travels with it into HA. */
+export interface FrameAttributes {
+    at: string;
+    source: FrameSource;
+}
+
+export interface CatAttributes extends FrameAttributes {
+    detections: Array<{ label: string; box: Box }>;
 }
 
 export interface Heartbeat {
@@ -112,7 +130,10 @@ export interface DoorbellMqtt {
     /** Publishes both the activity state and the Frigate enable command. */
     setWindowOpen(open: boolean): void;
     setCatPresent(present: boolean): void;
-    publishDetection(image: Buffer, at: Date): void;
+    /** A frame as it arrives, before inference. */
+    publishFrame(image: Buffer, attributes: FrameAttributes): void;
+    /** A frame the model saw a cat in, marked up. */
+    publishCat(image: Buffer, attributes: CatAttributes): void;
     subscribeToCameraNotifications(onNotification: (data: string) => Promise<void>): Promise<void>;
     end(): Promise<void>;
 }
@@ -152,6 +173,13 @@ export async function connectMqtt(options: {
     };
 
     const onOff = (value: boolean): string => (value ? 'ON' : 'OFF');
+
+    // MQTT has no multi-topic publish. Attributes go first on the same connection,
+    // so HA already holds them by the time the image change fires.
+    const publishImage = (imageTopic: string, attributesTopic: string, image: Buffer, attributes: object): void => {
+        publish(attributesTopic, JSON.stringify(attributes));
+        publish(imageTopic, image);
+    };
 
     // Frigate restores `enabled: true` from its own config when it restarts, and our
     // commands are never retained, so the OFF sent at the window's close is silently
@@ -213,9 +241,12 @@ export async function connectMqtt(options: {
             publish(topic.cat, onOff(present));
         },
 
-        publishDetection(image: Buffer, at: Date): void {
-            publish(topic.image, image);
-            publish(topic.lastDetection, at.toISOString());
+        publishFrame(image: Buffer, attributes: FrameAttributes): void {
+            publishImage(topic.frameImage, topic.frameAttributes, image, attributes);
+        },
+
+        publishCat(image: Buffer, attributes: CatAttributes): void {
+            publishImage(topic.catImage, topic.catAttributes, image, attributes);
         },
 
         async subscribeToCameraNotifications(onNotification: (data: string) => Promise<void>): Promise<void> {

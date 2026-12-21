@@ -12,8 +12,10 @@ test('topics are stable', () => {
         availability: 'doorbell/availability',
         cat: 'doorbell/cat/state',
         activity: 'doorbell/activity/state',
-        image: 'doorbell/detection/image',
-        lastDetection: 'doorbell/detection/last/state',
+        frameImage: 'doorbell/frame/image',
+        frameAttributes: 'doorbell/frame/attributes',
+        catImage: 'doorbell/cat/image',
+        catAttributes: 'doorbell/cat/attributes',
         frigateCommand: 'frigate/example_camera/enabled/set',
     });
 });
@@ -24,8 +26,8 @@ test('publishes four discovery configs on homeassistant topics', () => {
     assert.deepEqual(payloads.map((entry) => entry.topic), [
         'homeassistant/binary_sensor/doorbell/cat/config',
         'homeassistant/binary_sensor/doorbell/activity/config',
-        'homeassistant/image/doorbell/detection/config',
-        'homeassistant/sensor/doorbell/last_detection/config',
+        'homeassistant/image/doorbell/frame/config',
+        'homeassistant/image/doorbell/cat/config',
     ]);
 });
 
@@ -57,18 +59,20 @@ test('the activity sensor uses the running device class', () => {
     assert.equal(payload.state_topic, 'doorbell/activity/state');
 });
 
-test('the image entity points at the image topic', () => {
+test('the frame image carries its attributes beside it', () => {
     const { payload } = discoveryPayloads('example_camera')[2];
 
-    assert.equal(payload.image_topic, 'doorbell/detection/image');
+    assert.equal(payload.image_topic, 'doorbell/frame/image');
+    assert.equal(payload.json_attributes_topic, 'doorbell/frame/attributes');
     assert.equal(payload.content_type, 'image/jpeg');
 });
 
-test('the last detection sensor is a timestamp', () => {
+test('the cat image carries its attributes beside it', () => {
     const { payload } = discoveryPayloads('example_camera')[3];
 
-    assert.equal(payload.device_class, 'timestamp');
-    assert.equal(payload.state_topic, 'doorbell/detection/last/state');
+    assert.equal(payload.image_topic, 'doorbell/cat/image');
+    assert.equal(payload.json_attributes_topic, 'doorbell/cat/attributes');
+    assert.equal(payload.content_type, 'image/jpeg');
 });
 
 function makeHeartbeat(intervalMs = 30_000) {

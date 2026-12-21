@@ -8,7 +8,14 @@ const log = createLogger('annotate');
 
 const BOX_COLOR = 0xff0000ff; // opaque red, RGBA
 const TRUTH_COLOR = 0x00ff00ff; // opaque green: the labelled box, drawn only by the eval
-const BOX_THICKNESS = 2;
+
+// Fractions of the frame's short side, so a 320x240 notification picture and a
+// 1152x864 stream grab are marked alike.
+const BRACKET_THICKNESS = 0.007;
+/** Clear space between the box and its brackets, so they frame the animal rather than cover it. */
+const BRACKET_GAP = 0.02;
+/** Fraction of the bracketed region's shorter side. */
+const BRACKET_ARM = 0.25;
 
 export type Verdict = 'cat' | 'nocat';
 
@@ -57,37 +64,61 @@ export function resultPaths(
     };
 }
 
-export function drawBoxes(image: DrawableImage, boxes: Box[], color = BOX_COLOR): void {
-    for (const unclamped of boxes) {
-        // A hand-drawn box may run to the far edge, one past the last pixel.
-        const box = {
-            xMin: Math.min(unclamped.xMin, image.width - 1),
-            yMin: Math.min(unclamped.yMin, image.height - 1),
-            xMax: Math.min(unclamped.xMax, image.width - 1),
-            yMax: Math.min(unclamped.yMax, image.height - 1),
-        };
-        for (let thickness = 0; thickness < BOX_THICKNESS; thickness += 1) {
-            const top = Math.min(box.yMin + thickness, image.height - 1);
-            const bottom = Math.max(box.yMax - thickness, 0);
-            const left = Math.min(box.xMin + thickness, image.width - 1);
-            const right = Math.max(box.xMax - thickness, 0);
+/** Inclusive on both corners; anything outside the image is dropped. */
+function fillRect(image: DrawableImage, color: number, box: Box): void {
+    const xMin = Math.max(box.xMin, 0);
+    const yMin = Math.max(box.yMin, 0);
+    const xMax = Math.min(box.xMax, image.width - 1);
+    const yMax = Math.min(box.yMax, image.height - 1);
 
-            for (let x = box.xMin; x <= box.xMax; x += 1) {
-                image.setPixelColor(color, x, top);
-                image.setPixelColor(color, x, bottom);
-            }
-            for (let y = box.yMin; y <= box.yMax; y += 1) {
-                image.setPixelColor(color, left, y);
-                image.setPixelColor(color, right, y);
-            }
-        }
+    for (let y = yMin; y <= yMax; y += 1) {
+        for (let x = xMin; x <= xMax; x += 1) image.setPixelColor(color, x, y);
+    }
+}
+
+/** Marks each box with four corner brackets set out from it, leaving its edges and inside clear. */
+export function drawBrackets(image: DrawableImage, boxes: Box[], color = BOX_COLOR): void {
+    const short = Math.min(image.width, image.height);
+    const thickness = Math.max(1, Math.round(BRACKET_THICKNESS * short));
+    const gap = Math.round(BRACKET_GAP * short);
+
+    for (const box of boxes) {
+        // Pulled back inside the frame, so an animal at the edge still gets all four
+        // corners. This also absorbs a hand-drawn box running one past the last pixel.
+        const left = Math.max(box.xMin - gap - thickness, 0);
+        const top = Math.max(box.yMin - gap - thickness, 0);
+        const right = Math.min(box.xMax + gap + thickness, image.width - 1);
+        const bottom = Math.min(box.yMax + gap + thickness, image.height - 1);
+
+        const side = Math.min(right - left, bottom - top);
+        const arm = Math.min(Math.floor(side / 2), Math.max(3 * thickness, Math.round(BRACKET_ARM * side)));
+
+        const edge = thickness - 1;
+        const reach = arm - 1;
+
+        const strokes: Box[] = [
+            // top left
+            { xMin: left, yMin: top, xMax: left + reach, yMax: top + edge },
+            { xMin: left, yMin: top, xMax: left + edge, yMax: top + reach },
+            // top right
+            { xMin: right - reach, yMin: top, xMax: right, yMax: top + edge },
+            { xMin: right - edge, yMin: top, xMax: right, yMax: top + reach },
+            // bottom left
+            { xMin: left, yMin: bottom - edge, xMax: left + reach, yMax: bottom },
+            { xMin: left, yMin: bottom - reach, xMax: left + edge, yMax: bottom },
+            // bottom right
+            { xMin: right - reach, yMin: bottom - edge, xMax: right, yMax: bottom },
+            { xMin: right - edge, yMin: bottom - reach, xMax: right, yMax: bottom },
+        ];
+
+        for (const stroke of strokes) fillRect(image, color, stroke);
     }
 }
 
 /**
  * Decode once: the frame's real size is what the 0-1000 coordinates scale against.
  * `truth` is the labelled box, which the eval draws underneath so a drifting box
- * shows as the gap between the two.
+ * shows as the offset between the two sets of brackets.
  */
 export async function annotate(
     raw: Buffer,
@@ -98,8 +129,8 @@ export async function annotate(
     const image = await Jimp.fromBuffer(raw);
     const boxes = detections.map((detection) => scaleBox(detection.box_2d, image.width, image.height));
 
-    if (truth) drawBoxes(image, [truth], TRUTH_COLOR);
-    drawBoxes(image, boxes);
+    if (truth) drawBrackets(image, [truth], TRUTH_COLOR);
+    drawBrackets(image, boxes);
 
     const buffer = await image.getBuffer('image/jpeg', { quality: 90 });
 

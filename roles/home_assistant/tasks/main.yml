@@ -24,6 +24,8 @@
     state: directory
   loop:
     - /mnt/gluster/home-assistant/config
+    - /mnt/gluster/home-assistant/media
+  tags: home_assistant_directories
 
 - name: mirror image
   include_tasks:
@@ -56,6 +58,7 @@
             user: 1000:1000
             volumes:
               - /mnt/gluster/home-assistant/config:/config
+              - /mnt/gluster/home-assistant/media:/media
             deploy:
               mode: replicated
               replicas: 1
