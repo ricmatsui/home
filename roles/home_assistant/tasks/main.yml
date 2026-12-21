@@ -3,11 +3,18 @@
 - name: set dns record
   community.general.cloudflare_dns:
     zone: "{{ config.cloudflare.zone }}"
-    record: "ha.{{ config.domain }}"
+    record: "{{ item.record }}"
     type: A
-    value: "{{ config.ip }}"
+    value: "{{ item.value }}"
     api_token: "{{ config.cloudflare.api_key }}"
   delegate_to: localhost
+  loop:
+    - record: "ha.{{ config.domain }}"
+      value: "{{ config.ip }}"
+
+    - record: "{{ config.home_assistant.dns_name }}"
+      value: "{{ config.ingress.ip }}"
+  tags: home_assistant_dns_records
 
 - name: create directories
   ansible.builtin.file:
@@ -41,13 +48,6 @@
         services:
           home-assistant:
             image: "{{ home_assistant_image }}"
-            labels:
-              - "sherpa.enable=true"
-              - "sherpa.dns/hostname={{ config.home_assistant.dns_name }}"
-              - "sherpa.dns/type=A"
-              - "sherpa.dns/network=ipvlan"
-              - "sherpa.dns/ttl=300"
-              - "sherpa.dns/proxied=false"
             networks:
               traefik_traefik:
               mosquitto_mosquitto:
@@ -67,6 +67,9 @@
                 - "traefik.http.routers.home-assistant.middlewares=traefik-internal"
                 - "traefik.http.routers.home-assistant.entrypoints=websecure"
                 - "traefik.http.routers.home-assistant.tls.certresolver=letsencrypt"
+                - "traefik.http.routers.home-assistant-local.rule=Host(`{{ config.home_assistant.dns_name }}`)"
+                - "traefik.http.routers.home-assistant-local.entrypoints=websecure"
+                - "traefik.http.routers.home-assistant-local.tls.certresolver=letsencrypt"
                 - "traefik.http.services.home-assistant.loadbalancer.server.port=8123"
               placement:
                 constraints:

@@ -3,11 +3,18 @@
 - name: set dns record
   community.general.cloudflare_dns:
     zone: "{{ config.cloudflare.zone }}"
-    record: "jellyfin.{{ config.domain }}"
+    record: "{{ item.record }}"
     type: A
-    value: "{{ config.ip }}"
+    value: "{{ item.value }}"
     api_token: "{{ config.cloudflare.api_key }}"
   delegate_to: localhost
+  loop:
+    - record: "jellyfin.{{ config.domain }}"
+      value: "{{ config.ip }}"
+
+    - record: "{{ config.jellyfin.dns_name }}"
+      value: "{{ config.ingress.ip }}"
+  tags: jellyfin_dns_records
 
 - name: create directories
   ansible.builtin.file:
@@ -20,7 +27,11 @@
     - /mnt/gluster/jellyfin/cache
 
 - name: mirror image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: jellyfin_stack
+  tags: jellyfin_stack
   vars:
     fact: jellyfin_image
     name: jellyfin
@@ -62,7 +73,7 @@
                 - "traefik.http.routers.jellyfin.middlewares=traefik-internal"
                 - "traefik.http.routers.jellyfin.entrypoints=websecure"
                 - "traefik.http.routers.jellyfin.tls.certresolver=letsencrypt"
-                - "traefik.http.routers.jellyfin-external.rule=Host(`jellyfin.home.ricmatsui.com`)"
+                - "traefik.http.routers.jellyfin-external.rule=Host(`{{ config.jellyfin.dns_name }}`)"
                 - "traefik.http.routers.jellyfin-external.entrypoints=websecure"
                 - "traefik.http.routers.jellyfin-external.tls.certresolver=letsencrypt"
                 - "traefik.http.services.jellyfin.loadbalancer.server.port=8096"
@@ -83,3 +94,4 @@
             external: true
   vars:
     ansible_python_interpreter: /opt/docker_venv/bin/python
+  tags: jellyfin_stack
