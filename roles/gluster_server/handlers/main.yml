@@ -37,3 +37,8 @@
     daemon_reload: true
     state: restarted
   listen: gluster_scrub_reload
+
+- name: reload backup scrub hold
+  ansible.builtin.systemd:
+    daemon_reload: true
+  listen: gluster_backup_scrub_hold_reload

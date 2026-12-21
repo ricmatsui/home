@@ -272,3 +272,46 @@
     daemon_reload: true
   when: inventory_hostname in groups['gluster_management_server']
   tags: gluster_scrub
+
+- name: create backup scrub hold check script
+  ansible.builtin.copy:
+    dest: /opt/backup-scrub-hold-check.sh
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+
+      hold=/mnt/gluster/backup/scrub-until
+
+      if [ ! -e "$hold" ]; then
+        exit 0
+      fi
+
+      until="$(cat "$hold")"
+
+      if [ "$(date +%s)" -lt "$until" ]; then
+        echo "Holding upgrades for backup scrub until $(date -d "@$until")"
+        exit 1
+      fi
+
+      echo "Backup scrub hold expired"
+    owner: root
+    group: root
+    mode: u=rwx,g=rx,o=rx
+  tags: gluster_backup_scrub_hold
+
+- name: create apt upgrade override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/apt-daily-upgrade.service.d
+    owner: root
+    group: root
+    state: directory
+  tags: gluster_backup_scrub_hold
+
+- name: configure apt upgrade backup scrub hold
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/apt-daily-upgrade.service.d/backup-scrub-hold.conf
+    content: |
+      [Service]
+      ExecCondition=/usr/bin/timeout -k 10s 30s /opt/backup-scrub-hold-check.sh
+  notify: gluster_backup_scrub_hold_reload
+  tags: gluster_backup_scrub_hold

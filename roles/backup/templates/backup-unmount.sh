@@ -8,6 +8,7 @@ fi
 
 DRIVES=(backup-1a backup-1b)
 MOUNT=/mnt/backup
+HOLD=/mnt/gluster/backup/scrub-until
 
 echo "==> Current block devices"
 lsblk
@@ -19,6 +20,9 @@ fi
 
 echo "==> Unmounting gluster FUSE volume"
 umount "$MOUNT"
+
+echo "==> Releasing gluster server upgrade hold"
+rm -f "$HOLD"
 
 echo "==> Stopping gluster volume"
 gluster --mode=script volume stop backup
