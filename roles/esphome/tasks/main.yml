@@ -30,3 +30,34 @@
         tree_ir_device_hash: "{{ tree_ir_mdns.stdout | regex_search('(?<=config_hash=)[0-9a-f]+') }}"
       when: tree_ir_local_hash != tree_ir_device_hash
       no_log: true
+
+- name: fractal-wake
+  delegate_to: localhost
+  environment:
+    ESPHOME_DATA_DIR: "{{ playbook_dir }}/.esphome"
+    WIFI_SSID: "{{ config.esphome.wifi.ssid }}"
+    WIFI_PASSWORD: "{{ config.esphome.wifi.password }}"
+  tags: esphome_fractal_wake
+  block:
+    - name: hash fractal-wake config
+      ansible.builtin.command:
+        cmd: esphome config-hash {{ role_path }}/files/fractal-wake.yaml
+      register: fractal_wake_config_hash
+      changed_when: false
+      no_log: true
+
+    - name: read fractal-wake advertised config hash
+      ansible.builtin.command:
+        argv: [perl, -e, 'alarm shift; exec @ARGV', '5', dns-sd, -L, fractal-wake, _esphomelib._tcp, local.]
+      register: fractal_wake_mdns
+      changed_when: false
+      failed_when: fractal_wake_mdns.stdout is not search('config_hash=[0-9a-f]+')
+
+    - name: flash fractal-wake
+      ansible.builtin.command:
+        cmd: esphome run {{ role_path }}/files/fractal-wake.yaml --device fractal-wake.local --no-logs
+      vars:
+        fractal_wake_local_hash: "{{ fractal_wake_config_hash.stdout_lines[-1] | regex_replace('^0x', '') }}"
+        fractal_wake_device_hash: "{{ fractal_wake_mdns.stdout | regex_search('(?<=config_hash=)[0-9a-f]+') }}"
+      when: fractal_wake_local_hash != fractal_wake_device_hash
+      no_log: true

@@ -1,0 +1,61 @@
+esphome:
+  name: fractal-wake
+
+esp32:
+  board: adafruit_feather_esp32s3
+
+wifi:
+  ssid: !env_var WIFI_SSID
+  password: !env_var WIFI_PASSWORD
+
+api:
+ota:
+  - platform: esphome
+logger:
+  hardware_uart: UART0
+
+tinyusb:
+  usb_product_str: Fractal Wake
+
+tinyusb_keyboard:
+  id: keyboard
+
+globals:
+  - id: waking
+    type: bool
+    initial_value: "false"
+
+script:
+  - id: wake_grace
+    mode: restart
+    then:
+      - globals.set:
+          id: waking
+          value: "true"
+      - delay: 5s
+      - globals.set:
+          id: waking
+          value: "false"
+
+switch:
+  - platform: template
+    name: Fractal
+    # A sleeping or powered-off host suspends the bus; report on while a wake is in flight
+    lambda: return id(waking) || (tud_mounted() && !tud_suspended());
+    turn_on_action:
+      - script.execute: wake_grace
+      # F15 does nothing on an awake host; pressed while suspended it signals remote wakeup
+      - tinyusb_keyboard.press:
+          key: 106
+      - delay: 50ms
+      - tinyusb_keyboard.release
+    turn_off_action:
+      - script.stop: wake_grace
+      - globals.set:
+          id: waking
+          value: "false"
+      # Consumer Control Sleep
+      - tinyusb_keyboard.media_press:
+          usage: 0x32
+      - delay: 50ms
+      - tinyusb_keyboard.media_release
