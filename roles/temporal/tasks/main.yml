@@ -44,7 +44,11 @@
           constraints: {}
 
 - name: mirror image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: temporal_stack
+  tags: temporal_stack
   vars:
     fact: "{{ item.fact }}"
     name: "{{ item.name }}"
@@ -68,8 +72,8 @@
 
     - fact: temporal_ui_image
       name: temporal-ui
-      source: temporalio/ui:2.51.0
-      image_id: sha256:5c72329a014fb247ef66d051dd45b3a5c251d06f82709a852e364f0fd8b69a04
+      source: temporalio/ui:2.58.1
+      image_id: sha256:ac3c13eddb4547d830991bb5eee93a5d97140134522b7297fdb2be1fe25ef925
 
 - name: deploy stack
   community.general.docker_stack:
@@ -219,6 +223,7 @@
             external: true
   vars:
     ansible_python_interpreter: /opt/docker_venv/bin/python
+  tags: temporal_stack
 
 - name: configure backup
   ansible.builtin.copy:
