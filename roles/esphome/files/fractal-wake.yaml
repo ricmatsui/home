@@ -44,6 +44,11 @@ switch:
     lambda: return id(waking) || (tud_mounted() && !tud_suspended());
     turn_on_action:
       - script.execute: wake_grace
+      # The keyboard signals remote wakeup only once per suspend, so a press after an unanswered one would be dropped
+      - lambda: |-
+          if (tud_suspended()) {
+            ESP_LOGI("fractal", "Remote wakeup %s", tud_remote_wakeup() ? "signalled" : "not armed by host");
+          }
       # F15 does nothing on an awake host; pressed while suspended it signals remote wakeup
       - tinyusb_keyboard.press:
           key: 106
