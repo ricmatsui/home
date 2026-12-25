@@ -50,7 +50,7 @@
   ansible.builtin.set_fact:
     traefik_image_source: traefik:v3.6.9
     traefik_image_id: sha256:9004e1cd1e33c5eb0b6ec02bc6cfda61fe9caca36751114b1c9c6662f01b264a
-    traefik_forward_auth_image_source: ricmatsui/npawelek-traefik-forward-auth:v2.2.0
+    traefik_forward_auth_image_source: ricmatsui/npawelek-traefik-forward-auth:v2.2.0 # image-bump: ignore index built from the npawelek per-arch pins above
     traefik_forward_auth_image_id: sha256:f396d90d80ac468a0ebaef70552301428be204388a03acafd978532ac792bf19
   tags: traefik_stack
 

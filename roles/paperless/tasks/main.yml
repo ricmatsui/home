@@ -32,7 +32,11 @@
     - /mnt/gluster/paperless/redisdata
 
 - name: mirror paperless server image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: paperless_stack
+  tags: paperless_stack
   vars:
     fact: paperless_server_image
     name: paperless-server
@@ -41,12 +45,16 @@
     image_id: sha256:5f2a72fd7be42c6b1d8fa1751606a140452d4c3e6e829ae6b1b15e3c95129481
 
 - name: mirror paperless redis image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: paperless_stack
+  tags: paperless_stack
   vars:
     fact: paperless_redis_image
     name: paperless-redis
-    source: redis:8.2.3
-    image_id: sha256:c4316c4367348fcad30734d594a1f17153922f788a3f919592076e8340f7320d
+    source: redis:8.2.11
+    image_id: sha256:bb302517211721bf85ae3152b663c848a7cb36e79b02d69239ce20b5ddce95be
 
 - name: deploy stack
   community.general.docker_stack:
@@ -137,6 +145,7 @@
             external: true
   vars:
     ansible_python_interpreter: /opt/docker_venv/bin/python
+  tags: paperless_stack
 
 - name: configure backup
   ansible.builtin.copy:
