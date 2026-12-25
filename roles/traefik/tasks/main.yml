@@ -48,8 +48,8 @@
 
 - name: set image
   ansible.builtin.set_fact:
-    traefik_image_source: traefik:v3.6.9
-    traefik_image_id: sha256:9004e1cd1e33c5eb0b6ec02bc6cfda61fe9caca36751114b1c9c6662f01b264a
+    traefik_image_source: traefik:v3.7.19
+    traefik_image_id: sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
     traefik_forward_auth_image_source: ricmatsui/npawelek-traefik-forward-auth:v2.2.0 # image-bump: ignore index built from the npawelek per-arch pins above
     traefik_forward_auth_image_id: sha256:f396d90d80ac468a0ebaef70552301428be204388a03acafd978532ac792bf19
   tags: traefik_stack
@@ -158,6 +158,7 @@
                 - "traefik.http.services.traefik-forward-auth.loadbalancer.server.port=4181"
                 - "traefik.http.middlewares.traefik-forward-auth.forwardauth.address=http://traefik-forward-auth:4181"
                 - "traefik.http.middlewares.traefik-forward-auth.forwardauth.authResponseHeaders=X-Forwarded-User"
+                - "traefik.http.middlewares.traefik-forward-auth.forwardauth.trustForwardHeader=false"
               placement:
                 constraints:
                   - 'node.labels.home.network == ingress'
@@ -194,9 +195,14 @@
   until: result is succeeded
   retries: 60
   delay: 5
+  tags: traefik_stack
 
 - name: back up image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: traefik_stack
+  tags: traefik_stack
   vars:
     fact: "{{ item.fact }}"
     name: "{{ item.name }}"
