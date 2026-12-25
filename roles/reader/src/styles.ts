@@ -31,6 +31,11 @@ export const STYLES = `
     /* The bar's ceiling, quoted in both the max-height that enforces it and
        the page padding that has to clear it. */
     --jump-max: calc(3 * var(--jump-lh) * var(--jump-font));
+    --tool-size: 2.6rem;
+    --toolbar-pad: 0.2rem;
+    /* Everything above the safe-area inset: the jump bar stacks on exactly
+       this much, and the page padding clears it. The 1px is the top border. */
+    --toolbar-height: calc(var(--tool-size) + 2 * var(--toolbar-pad) + 1px);
 }
 
 * { box-sizing: border-box; }
@@ -39,7 +44,7 @@ html { font-size: var(--fs); }
 
 body {
     margin: 0;
-    padding: 1.6rem 1.15rem 4rem;
+    padding: 1.6rem 1.15rem calc(var(--toolbar-height) + 2rem + env(safe-area-inset-bottom));
     background: var(--bg);
     color: var(--fg);
     font: 1rem/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -197,16 +202,14 @@ li:has(> p) + li { margin-top: var(--item-gap); }
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    /* Stacked on the toolbar, which owns the bottom edge and the inset. */
+    bottom: calc(var(--toolbar-height) + env(safe-area-inset-bottom));
     z-index: 10;
     /* Translucent over --bg, so text passing underneath reads as context
        rather than as something the bar has cut off. */
     background: rgba(21, 21, 21, 0.86);
     border-top: 1px solid var(--rule);
     padding: var(--jump-pad) 1.15rem;
-    /* The home indicator on an installed app sits below the bar's padding
-       rather than eating into it. */
-    padding-bottom: calc(var(--jump-pad) + env(safe-area-inset-bottom));
 }
 
 /* Three lines is the ceiling; beyond it the list scrolls within itself, so
@@ -237,8 +240,64 @@ li:has(> p) + li { margin-top: var(--item-gap); }
    bar can take. */
 body:has(.jump) {
     padding-bottom: calc(
-        var(--jump-max) + 2 * var(--jump-pad) + 2rem + env(safe-area-inset-bottom)
+        var(--jump-max) + 2 * var(--jump-pad) + 1px + var(--toolbar-height) +
+            2rem + env(safe-area-inset-bottom)
     );
+}
+
+/* ---- toolbar ---- */
+
+/* On every page, so it owns the bottom edge; the jump bar sits on top of it
+   when there is one. Same translucency and rule as the jump bar, so the two
+   read as one stack. */
+.toolbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    background: rgba(21, 21, 21, 0.86);
+    border-top: 1px solid var(--rule);
+    padding: var(--toolbar-pad) 1.15rem;
+    /* The home indicator on an installed app sits below the bar's padding
+       rather than eating into it. */
+    padding-bottom: calc(var(--toolbar-pad) + env(safe-area-inset-bottom));
+}
+
+/* Home and refresh at either end of the body's column, under the thumbs;
+   top between them. */
+.toolbar-list {
+    max-width: var(--measure);
+    margin: 0 auto;
+    display: flex;
+    justify-content: space-between;
+}
+
+/* A link and a button made to look the same: everything tappable on the page
+   is --blue, and the one that can't be tapped is drawn in the rule colour. */
+.tool {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tool-size);
+    height: var(--tool-size);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--blue);
+    cursor: pointer;
+}
+
+.tool[aria-disabled="true"] { color: var(--rule); cursor: default; }
+
+.tool svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /* A jumped-to section lands below the top edge rather than flush against
@@ -315,6 +374,6 @@ li.cb-done, li.cb-dropped { color: var(--green); font-weight: 600; }
 /* Only the page padding narrows here. The gutter and rail are rem, so they
    already follow whatever --fs is set to and need no step of their own. */
 @media (max-width: 420px) {
-    body { padding: 1.2rem 0.85rem 3rem; }
+    body { padding-top: 1.2rem; padding-inline: 0.85rem; }
 }
 `;

@@ -90,10 +90,33 @@ test('a note with nothing but a title renders neither line', () => {
     assert.equal(html.includes('class="meta"'), false);
 });
 
-test('a note carries no link back to the index', () => {
+test('the toolbar on a note links home, to the top, and reloads', () => {
     const html = renderNote(NOTE, '260726-0000a');
 
+    const bar = /<nav class="toolbar"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+    assert.notEqual(bar, null);
+    assert.match(bar![1], /<a class="tool" href="\/" aria-label="Home">/);
+    assert.match(bar![1], /<a class="tool" href="#" aria-label="Top">/);
+    assert.match(bar![1], /<button class="tool" type="button" onclick="location\.reload\(\)" aria-label="Refresh">/);
+});
+
+test('the index keeps the home button in place but disabled', () => {
+    const html = renderNote('# Index\n', 'index');
+
+    assert.match(html, /<span class="tool" aria-disabled="true" aria-label="Home">/);
     assert.equal(html.includes('href="/"'), false);
+});
+
+test('a note without sections still gets the toolbar', () => {
+    const html = renderNote('just body text\n', '221126-1938');
+
+    assert.match(html, /<nav class="toolbar"/);
+});
+
+test('the not found page gets the toolbar with home enabled', () => {
+    const html = renderNotFound('nope');
+
+    assert.match(html, /<a class="tool" href="\/" aria-label="Home">/);
 });
 
 test('inlines the stylesheet rather than linking an asset', () => {

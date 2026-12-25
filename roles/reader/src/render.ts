@@ -10,7 +10,7 @@ function escapeHtml(value: string): string {
         .replace(/"/g, '&quot;');
 }
 
-function document(title: string, body: string, trailing: string): string {
+function document(title: string, body: string, trailing: string, atHome: boolean): string {
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -30,7 +30,7 @@ function document(title: string, body: string, trailing: string): string {
 <main>
 ${body}
 </main>
-${trailing}</body>
+${trailing}${toolbar(atHome)}</body>
 </html>
 `;
 }
@@ -58,6 +58,33 @@ function jumpBar(headings: Heading[]): string {
         .join(' &middot; ');
 
     return `<nav class="jump" aria-label="Sections"><div class="jump-list">${links}</div></nav>\n`;
+}
+
+// Drawn rather than taken from a font: a glyph like ⤒ is missing from some
+// phone fonts, and a stroke matches the weight of the drawn checkboxes.
+function icon(path: string): string {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+}
+
+const HOME = icon('M4 11 12 4l8 7M6 9.5V20h12V9.5');
+const TOP = icon('M5 4h14M12 20V9M6 14l6-6 6 6');
+const REFRESH = icon('M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5');
+
+// The installed app runs standalone, with no browser chrome to go home or
+// reload from, so the page carries its own. Home stays in place on the index,
+// disabled, so the bar is laid out the same on every page. Top is a bare
+// fragment, like the jump links, so it needs no script. Refresh does, because
+// location.reload() keeps the reader's place where re-navigating would not.
+function toolbar(atHome: boolean): string {
+    const home = atHome
+        ? `<span class="tool" aria-disabled="true" aria-label="Home">${HOME}</span>`
+        : `<a class="tool" href="/" aria-label="Home">${HOME}</a>`;
+
+    return `<nav class="toolbar" aria-label="Page"><div class="toolbar-list">` +
+        home +
+        `<a class="tool" href="#" aria-label="Top">${TOP}</a>` +
+        `<button class="tool" type="button" onclick="location.reload()" aria-label="Refresh">${REFRESH}</button>` +
+        `</div></nav>\n`;
 }
 
 export function renderNote(source: string, id: string): string {
@@ -99,6 +126,7 @@ export function renderNote(source: string, id: string): string {
             line('meta', metaParts) +
             body,
         jumpBar(env.headings ?? []),
+        id === 'index',
     );
 }
 
@@ -108,5 +136,6 @@ export function renderNotFound(id: string): string {
         `<h1>Not found</h1>\n<div class="meta"><a href="/">index</a></div>\n` +
             `<p>No note named <code>${escapeHtml(id)}</code>.</p>`,
         '',
+        false,
     );
 }
