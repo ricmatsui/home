@@ -91,12 +91,16 @@
           - "*"
 
 - name: mirror image
-  include_tasks: tasks/docker_mirror_image.yml
+  include_tasks:
+    file: tasks/docker_mirror_image.yml
+    apply:
+      tags: donetick_stack
+  tags: donetick_stack
   vars:
     fact: donetick_image
     name: donetick
-    source: donetick/donetick:v0.1.79
-    image_id: sha256:a1cc21dd5a37acb5009009f13e5d2529153049361afb0a1cd94bde312382d36a
+    source: donetick/donetick:v0.1.89
+    image_id: sha256:cfe1875c9d04ea89b2e6a60f1a36b28c32661ff2d48c5b8e26dca265bb69d984
 
 - name: deploy stack
   community.general.docker_stack:
@@ -146,6 +150,7 @@
             external: true
   vars:
     ansible_python_interpreter: /opt/docker_venv/bin/python
+  tags: donetick_stack
 
 - name: configure backup
   ansible.builtin.copy:
